@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🚀 AI Space Defender — AI Agent 项目展示</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0a1a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  font-family: 'Courier New', monospace;
+  color: #fff;
+  overflow: hidden;
+}
+#gameContainer {
+  position: relative;
+  border: 2px solid #00ff88;
+  border-radius: 8px;
+  box-shadow: 0 0 30px rgba(0,255,136,0.3), inset 0 0 30px rgba(0,255,136,0.05);
+}
+canvas { display: block; border-radius: 6px; }
+#ui {
+  position: absolute; top: 0; left: 0; right: 0;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 20px;
+  font-size: 16px;
+  pointer-events: none;
+  z-index: 10;
+}
+#ui span { text-shadow: 0 0 10px rgba(0,255,136,0.8); }
+#startScreen, #gameOverScreen {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: rgba(10,10,26,0.92);
+  z-index: 20;
+  border-radius: 6px;
+}
+#startScreen h1, #gameOverScreen h1 {
+  font-size: 36px;
+  background: linear-gradient(135deg, #00ff88, #00b4ff);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  margin-bottom: 10px;
+}
+#startScreen p, #gameOverScreen p {
+  color: #aaa; font-size: 14px; margin-bottom: 8px;
+}
+.btn {
+  padding: 12px 40px; font-size: 18px;
+  background: linear-gradient(135deg, #00ff88, #00b4ff);
+  border: none; border-radius: 30px; color: #0a0a1a;
+  font-weight: bold; cursor: pointer;
+  margin-top: 20px;
+  transition: transform 0.2s, box-shadow 0.2s;
+  font-family: 'Courier New', monospace;
+}
+.btn:hover { transform: scale(1.05); box-shadow: 0 0 20px rgba(0,255,136,0.5); }
+#finalScore { font-size: 28px; color: #00ff88; margin: 10px 0; }
+#projectInfo {
+  margin-top: 15px; text-align: center; color: #666; font-size: 12px;
+  max-width: 700px; line-height: 1.6;
+}
+#mobileControls {
+  display: none;
+  position: fixed; bottom: 20px; left: 0; right: 0;
+  justify-content: center; gap: 10px; z-index: 30;
+}
+.ctrl-btn {
+  width: 60px; height: 60px; border-radius: 50%;
+  background: rgba(0,255,136,0.2); border: 2px solid rgba(0,255,136,0.5);
+  color: #00ff88; font-size: 24px; display: flex;
+  align-items: center; justify-content: center;
+  user-select: none; -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.ctrl-btn:active { background: rgba(0,255,136,0.5); }
+@media (pointer: coarse) {
+  #mobileControls { display: flex; }
+  #projectInfo { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div id="gameContainer">
+  <canvas id="gameCanvas"></canvas>
+  <div id="ui">
+    <span>⭐ <span id="score">0</span></span>
+    <span>🛡️ <span id="lives">❤❤❤</span></span>
+    <span>🏆 LVL <span id="level">1</span></span>
+  </div>
+
+  <div id="startScreen">
+    <h1>🚀 AI SPACE DEFENDER</h1>
+    <p>AI Agent 自动化项目展示 — 使用 AI 辅助开发的太空射击游戏</p>
+    <p>⌨️ 方向键/WASD 移动 · 空格射击</p>
+    <p>📱 移动端支持触屏控制</p>
+    <button class="btn" onclick="startGame()">开始游戏</button>
+  </div>
+
+  <div id="gameOverScreen" style="display:none">
+    <h1>💥 GAME OVER</h1>
+    <div id="finalScore">0</div>
+    <p>最高纪录: <span id="highScore">0</span></p>
+    <p id="newRecord" style="color:#ff4444;display:none">🎉 新纪录！</p>
+    <button class="btn" onclick="startGame()">再来一局</button>
+  </div>
+</div>
+
+<div id="mobileControls">
+  <div class="ctrl-btn" ontouchstart="mobileInput('left')" ontouchend="mobileEnd()">◀</div>
+  <div class="ctrl-btn" ontouchstart="mobileInput('shoot')" ontouchend="mobileEnd()">🔥</div>
+  <div class="ctrl-btn" ontouchstart="mobileInput('right')" ontouchend="mobileEnd()">▶</div>
+</div>
+
+<div id="projectInfo">
+  <strong>AI-AGENT-PROJECT</strong> | 本项目由 AI Agent 辅助开发，用于 AI 平台申请展示<br>
+  技术栈：HTML5 Canvas / CSS3 / Vanilla JavaScript | 响应式设计 | 触屏支持
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Responsive canvas
+const W = 700, H = 500;
+canvas.width = W; canvas.height = H;
+
+let player, bullets, enemies, particles, stars;
+let score, lives, level, gameRunning, shootCooldown;
+let keys = {};
+let highScore = parseInt(localStorage.getItem('aiSpaceHS')) || 0;
+
+// Stars background
+function createStars() {
+  stars = [];
+  for (let i = 0; i < 120; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      speed: 0.3 + Math.random() * 1.5,
+      size: 0.5 + Math.random() * 1.5,
+      brightness: Math.random()
+    });
+  }
+}
+
+function drawStars() {
+  stars.forEach(s => {
+    s.y += s.speed;
+    if (s.y > H) { s.y = 0; s.x = Math.random() * W; }
+    const b = 0.3 + 0.7 * ((Math.sin(Date.now() * 0.003 + s.brightness * 10) + 1) / 2);
+    ctx.fillStyle = `rgba(255,255,255,${b * 0.6})`;
+    ctx.fillRect(s.x, s.y, s.size, s.size);
+  });
+}
+
+// Player
+function createPlayer() {
+  return { x: W / 2 - 20, y: H - 60, w: 40, h: 30, speed: 5, color: '#00ff88' };
+}
+
+function drawPlayer(p) {
+  ctx.save();
+  ctx.shadowBlur = 15;
+  ctx.shadowColor = p.color;
+  ctx.fillStyle = p.color;
+  // Ship body
+  ctx.beginPath();
+  ctx.moveTo(p.x + p.w / 2, p.y);
+  ctx.lineTo(p.x + p.w, p.y + p.h);
+  ctx.lineTo(p.x + p.w / 2, p.y + p.h - 8);
+  ctx.lineTo(p.x, p.y + p.h);
+  ctx.closePath();
+  ctx.fill();
+  // Engine glow
+  ctx.fillStyle = '#00b4ff';
+  ctx.beginPath();
+  ctx.moveTo(p.x + p.w / 2 - 5, p.y + p.h - 5);
+  ctx.lineTo(p.x + p.w / 2 + 5, p.y + p.h - 5);
+  ctx.lineTo(p.x + p.w / 2, p.y + p.h + 10 + Math.random() * 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+// Bullets
+function shoot() {
+  if (shootCooldown > 0) return;
+  shootCooldown = 10;
+  bullets.push({
+    x: player.x + player.w / 2 - 2,
+    y: player.y - 5,
+    w: 4, h: 12, speed: 8, color: '#00ff88'
+  });
+  // Side guns at level 2+
+  if (level >= 2) {
+    bullets.push({ x: player.x + 5, y: player.y + 10, w: 3, h: 10, speed: 7, color: '#ffaa00' });
+    bullets.push({ x: player.x + player.w - 8, y: player.y + 10, w: 3, h: 10, speed: 7, color: '#ffaa00' });
+  }
+}
+
+function drawBullet(b) {
+  ctx.save();
+  ctx.shadowBlur = 8;
+  ctx.shadowColor = b.color;
+  ctx.fillStyle = b.color;
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.restore();
+}
+
+// Enemies
+function spawnEnemy() {
+  const types = [
+    { w: 30, h: 30, hp: 1, speed: 1.5 + level * 0.3, color: '#ff4466', score: 10 },
+    { w: 40, h: 35, hp: 2, speed: 1 + level * 0.2, color: '#ffaa00', score: 25 },
+    { w: 50, h: 45, hp: 3, speed: 0.7 + level * 0.15, color: '#ff00ff', score: 50 }
+  ];
+  const type = types[Math.min(Math.floor(Math.random() * (level + 1)), types.length - 1)];
+  return {
+    x: Math.random() * (W - type.w),
+    y: -type.h,
+    ...type,
+    maxHp: type.hp,
+    shootTimer: Math.random() * 100
+  };
+}
+
+function drawEnemy(e) {
+  ctx.save();
+  ctx.shadowBlur = 10;
+  ctx.shadowColor = e.color;
+  ctx.fillStyle = e.color;
+  ctx.fillRect(e.x, e.y, e.w, e.h);
+  // HP bar
+  if (e.maxHp > 1) {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(e.x, e.y - 6, e.w, 4);
+    ctx.fillStyle = e.color;
+    ctx.fillRect(e.x, e.y - 6, e.w * (e.hp / e.maxHp), 4);
+  }
+  // Eye
+  ctx.fillStyle = '#0a0a1a';
+  ctx.fillRect(e.x + e.w / 2 - 4, e.y + e.h / 2 - 4, 8, 8);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(e.x + e.w / 2 - 2, e.y + e.h / 2 - 2, 4, 4);
+  ctx.restore();
+}
+
+// Particles
+function spawnParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y, vx: (Math.random() - 0.5) * 6,
+      vy: (Math.random() - 0.5) * 6,
+      life: 30 + Math.random() * 20,
+      maxLife: 50, color, size: 1 + Math.random() * 3
+    });
+  }
+}
+
+function drawParticle(p) {
+  const alpha = p.life / p.maxLife;
+  ctx.fillStyle = p.color + Math.floor(alpha * 255).toString(16).padStart(2, '0');
+  ctx.fillRect(p.x, p.y, p.size, p.size);
+}
+
+// Collision
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+// Game loop
+function update() {
+  if (!gameRunning) return;
+  requestAnimationFrame(update);
+
+  ctx.clearRect(0, 0, W, H);
+  drawStars();
+
+  // Player movement
+  if ((keys['ArrowLeft'] || keys['a']) && player.x > 0) player.x -= player.speed;
+  if ((keys['ArrowRight'] || keys['d']) && player.x + player.w < W) player.x += player.speed;
+  if ((keys['ArrowUp'] || keys['w']) && player.y > 30) player.y -= player.speed;
+  if ((keys['ArrowDown'] || keys['s']) && player.y < H - player.h) player.y += player.speed;
+
+  shootCooldown--;
+
+  // Update bullets
+  bullets = bullets.filter(b => { b.y -= b.speed; return b.y > -20; });
+  bullets.forEach(drawBullet);
+
+  // Update enemies
+  if (Math.random() < 0.02 + level * 0.005) {
+    enemies.push(spawnEnemy());
+  }
+  enemies.forEach(e => e.y += e.speed);
+
+  // Bullet-enemy collision
+  bullets.forEach(b => {
+    enemies.forEach(e => {
+      if (rectsOverlap(b, e)) {
+        e.hp--;
+        b.y = -100; // Remove bullet
+        spawnParticles(b.x, b.y, e.color, 3);
+        if (e.hp <= 0) {
+          score += e.score;
+          spawnParticles(e.x + e.w/2, e.y + e.h/2, e.color, 15);
+          document.getElementById('score').textContent = score;
+        }
+      }
+    });
+  });
+  enemies = enemies.filter(e => e.hp > 0 && e.y < H + 50);
+  enemies.forEach(drawEnemy);
+
+  // Enemy-player collision
+  enemies.forEach(e => {
+    if (rectsOverlap(e, player)) {
+      lives--;
+      spawnParticles(player.x + player.w/2, player.y + player.h/2, '#00ff88', 20);
+      document.getElementById('lives').textContent = '❤'.repeat(Math.max(0, lives)) + '🖤'.repeat(Math.max(0, 3 - lives));
+      if (lives <= 0) gameOver();
+    }
+  });
+
+  // Particles
+  particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life--; p.vy += 0.1; });
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(drawParticle);
+
+  drawPlayer(player);
+
+  // Level up
+  const newLevel = Math.floor(score / 200) + 1;
+  if (newLevel !== level) {
+    level = newLevel;
+    document.getElementById('level').textContent = level;
+    if (level >= 3) {
+      spawnParticles(W/2, H/2, '#00ff88', 40);
+    }
+  }
+}
+
+function startGame() {
+  document.getElementById('startScreen').style.display = 'none';
+  document.getElementById('gameOverScreen').style.display = 'none';
+  player = createPlayer();
+  bullets = [];
+  enemies = [];
+  particles = [];
+  score = 0; lives = 3; level = 1;
+  shootCooldown = 0;
+  createStars();
+  gameRunning = true;
+  update();
+  document.getElementById('score').textContent = '0';
+  document.getElementById('lives').textContent = '❤❤❤';
+  document.getElementById('level').textContent = '1';
+}
+
+function gameOver() {
+  gameRunning = false;
+  document.getElementById('gameOverScreen').style.display = 'flex';
+  document.getElementById('finalScore').textContent = '得分: ' + score;
+  if (score > highScore) {
+    highScore = score;
+    localStorage.setItem('aiSpaceHS', highScore);
+    document.getElementById('newRecord').style.display = 'block';
+  } else {
+    document.getElementById('newRecord').style.display = 'none';
+  }
+  document.getElementById('highScore').textContent = highScore;
+}
+
+// Input
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === ' ' && gameRunning) shoot();
+  e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+function mobileInput(action) {
+  if (action === 'left') keys['ArrowLeft'] = true;
+  if (action === 'right') keys['ArrowRight'] = true;
+  if (action === 'shoot') { if (gameRunning) shoot(); }
+}
+function mobileEnd() {
+  keys['ArrowLeft'] = false;
+  keys['ArrowRight'] = false;
+}
+
+// Init
+createStars();
+</script>
+</body>
+</html>
